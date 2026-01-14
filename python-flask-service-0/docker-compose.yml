@@ -1,0 +1,68 @@
+version: "3.3"
+
+networks:
+  dia_dataplatform:
+    external: true
+
+volumes:
+  ingest_inbox: {}
+  ingest_archive: {}
+  ingest_failed: {}
+  ingest_logs: {}
+
+
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: python-flask-service-0-redis
+    ports:
+      - "6379:6379"
+    restart: unless-stopped
+    networks:
+      - dia_dataplatform
+
+  python-flask-service-0:
+    build:
+      context: .
+    container_name: python-flask-service-0
+    env_file:
+      - .env
+    depends_on:
+      - redis
+    environment:
+      - PYTHONPATH=/srv
+    ports:
+      - "${HOST_PORT}:8080"
+    volumes:
+      - ingest_inbox:/data/inbox
+      - ingest_archive:/data/archive
+      - ingest_failed:/data/failed
+      - ingest_logs:/var/log/service
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    networks:
+      - dia_dataplatform
+
+  worker:
+    build:
+      context: .
+    container_name: python-flask-service-0-worker
+    env_file:
+      - .env
+    depends_on:
+      - redis
+    command: celery -A app.celery_app.celery_app worker --loglevel=${LOG_LEVEL:-info} --concurrency=2
+    environment:
+      - PYTHONPATH=/srv
+    volumes:
+      - ingest_inbox:/data/inbox
+      - ingest_archive:/data/archive
+      - ingest_failed:/data/failed
+      - ingest_logs:/var/log/service
+    restart: unless-stopped
+    networks:
+      - dia_dataplatform
